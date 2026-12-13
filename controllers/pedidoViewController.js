@@ -103,7 +103,7 @@ const AVISOS = {
     criado: 'Pedido criado com sucesso.',
     editado: 'Pedido atualizado com sucesso.',
     atualizado: 'Status do pedido atualizado.',
-    cancelado: 'Pedido cancelado. Os itens voltaram ao estoque.',
+    cancelado: 'Pedido cancelado.',
     excluido: 'Pedido excluído.',
 };
 

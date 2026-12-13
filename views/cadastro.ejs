@@ -21,7 +21,7 @@
         <div class="form-group">
             <label for="username">Nome de usuário</label>
             <input type="text" class="form-control" id="username" name="username" required autofocus
-                autocomplete="username" maxlength="100"
+                autocomplete="username" maxlength="100" placeholder="ex.: joao.silva"
                 value="<%= submetido && submetido.username ? submetido.username : '' %>">
             <small class="form-text text-muted">É com este nome que você entra no sistema.</small>
         </div>
@@ -43,21 +43,22 @@
         <div class="form-group">
             <label for="nome">Nome completo</label>
             <input type="text" class="form-control" id="nome" name="nome" required
-                autocomplete="name" maxlength="255"
+                autocomplete="name" maxlength="255" placeholder="João da Silva"
                 value="<%= submetido && submetido.nome ? submetido.nome : '' %>">
         </div>
 
         <div class="form-group">
             <label for="email">E-mail</label>
             <input type="email" class="form-control" id="email" name="email" required
-                autocomplete="email" maxlength="255"
+                autocomplete="email" maxlength="255" placeholder="voce@exemplo.com"
                 value="<%= submetido && submetido.email ? submetido.email : '' %>">
         </div>
 
         <div class="form-group">
             <label for="documento">CPF ou CNPJ</label>
             <input type="text" class="form-control" id="documento" name="documento" required
-                inputmode="numeric" maxlength="20" placeholder="Somente números"
+                inputmode="numeric" maxlength="20" data-mascara="documento"
+                placeholder="000.000.000-00 ou 00.000.000/0000-00"
                 value="<%= submetido && submetido.documento ? submetido.documento : '' %>">
             <small class="form-text text-muted">Serve para identificar seu pedido.</small>
         </div>
@@ -65,7 +66,7 @@
         <div class="form-group">
             <label for="telefone">WhatsApp</label>
             <input type="tel" class="form-control" id="telefone" name="telefone" required
-                autocomplete="tel" maxlength="20" placeholder="(11) 90000-0000"
+                autocomplete="tel" maxlength="20" data-mascara="telefone" placeholder="(48) 99999-9999"
                 value="<%= submetido && submetido.telefone ? submetido.telefone : '' %>">
         </div>
 

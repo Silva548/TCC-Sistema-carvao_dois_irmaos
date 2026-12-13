@@ -22,6 +22,7 @@ test('endereço completo passa e volta normalizado', () => {
     assert.equal(valores.endereco_cep, '88955-000', 'CEP gravado com máscara');
     assert.equal(valores.endereco_uf, 'SC', 'UF em caixa alta');
     assert.equal(valores.endereco_logradouro, 'Estrada Geral Palmeira');
+    assert.equal(valores.endereco_referencia, null, 'referência ausente vira null');
 });
 
 test('campos acima do limite da migration são recusados antes do 500', () => {
@@ -33,7 +34,7 @@ test('campos acima do limite da migration são recusados antes do 500', () => {
     assert.match(cidadeLonga.erros.join('; '), /cidade.*120/i);
 
     const logradouroLongo = validarEndereco({ ...COMPLETO, logradouro: 'a'.repeat(256) });
-    assert.match(logradouroLongo.erros.join('; '), /logradouro.*255/i);
+    assert.match(logradouroLongo.erros.join('; '), /rua\/avenida.*255/i);
 
     const numeroLongo = validarEndereco({ ...COMPLETO, numero: '1'.repeat(21) });
     assert.match(numeroLongo.erros.join('; '), /número.*20/i);
@@ -61,7 +62,30 @@ test('UF inválida e CEP fora do formato são recusados', () => {
 
 test('campos obrigatórios faltando são indicados', () => {
     const { erros } = validarEndereco({ cep: '88955000' });
-    assert.equal(erros.filter((e) => /Informe/i.test(e)).length, 5, 'logradouro, número, bairro, cidade e UF');
+    assert.equal(erros.filter((e) => /Informe/i.test(e)).length, 3, 'rua/avenida, número e bairro');
+});
+
+test('cidade/UF/CEP deixaram de ser obrigatórios, mas continuam aceitos', () => {
+    const { valores, erros } = validarEndereco({
+        logradouro: 'Rua das Palmeiras', numero: '10', bairro: 'Centro',
+    });
+    assert.deepEqual(erros, []);
+    assert.equal(valores.endereco_cidade, null);
+    assert.equal(valores.endereco_uf, null);
+    assert.equal(valores.endereco_cep, null);
+});
+
+test('referência é opcional e respeita o limite da coluna', () => {
+    const ok = validarEndereco({
+        logradouro: 'Rua das Palmeiras', numero: '10', bairro: 'Centro', referencia: 'Ao lado da praça',
+    });
+    assert.deepEqual(ok.erros, []);
+    assert.equal(ok.valores.endereco_referencia, 'Ao lado da praça');
+
+    const longo = validarEndereco({
+        logradouro: 'Rua das Palmeiras', numero: '10', bairro: 'Centro', referencia: 'a'.repeat(256),
+    });
+    assert.match(longo.erros.join('; '), /referência.*255/i);
 });
 
 test('em retirada (opcional) sem nada preenchido o endereço é descartado', () => {

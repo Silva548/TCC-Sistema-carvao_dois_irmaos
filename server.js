@@ -7,6 +7,22 @@ const { usaSenhaPadraoConhecida } = require('./utils/credenciais');
 
 const PORT = process.env.PORT || 3000;
 
+// Sem .env (ou com ele incompleto) o driver do Postgres falha com uma mensagem
+// críptica do protocolo ("client password must be a string"). Isso esconde a
+// causa real — variáveis de ambiente ausentes — atrás de um erro de TLS/SASL.
+// Checar aqui transforma o problema em uma instrução acionável antes de tentar
+// conectar.
+const configuracaoBancoFaltando = () => {
+    // DATABASE_URL é a forma alternativa (e tem precedência em config/db.js);
+    // quando presente, as variáveis DB_* individuais não são necessárias.
+    if (process.env.DATABASE_URL) {
+        return [];
+    }
+
+    return ['DB_USER', 'DB_PASSWORD', 'DB_NAME']
+        .filter((nome) => process.env[nome] === undefined);
+};
+
 // Em produção, recusa subir com um admin de senha padrão conhecida. Preferir a
 // aplicação fora do ar a um admin com senha admin123 é a diferença entre um
 // incidente e um aviso de boot. Devolve true quando achou uma.
@@ -20,6 +36,14 @@ const adminUsaSenhaPadrao = async () => {
 };
 
 const iniciar = async () => {
+    const faltando = configuracaoBancoFaltando();
+    if (faltando.length > 0) {
+        console.error(`Configuração do banco incompleta: faltam ${faltando.join(', ')}.`);
+        console.error('Copie o exemplo e preencha as credenciais do PostgreSQL:');
+        console.error('  cp .env.example .env');
+        process.exit(1);
+    }
+
     try {
         await sequelize.authenticate();
     } catch (err) {

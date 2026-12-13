@@ -910,7 +910,15 @@ footer {
     color: var(--aviso-estoque-texto);
 }
 
-[data-tema='escuro'] .alert-danger,
+/* O alerta de erro não pode herdar o texto claro do tema escuro: o fundo do
+   Bootstrap continua sendo o rosa claro, então letra branca em fundo claro
+   ficava ilegível. Aqui o par fundo/texto é escuro e claro na mesma medida. */
+[data-tema='escuro'] .alert-danger {
+    background-color: #4a1f24;
+    border-color: #7a2f37;
+    color: #ffd9dc;
+}
+
 [data-tema='escuro'] .alert-info {
     color: var(--texto);
 }

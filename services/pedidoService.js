@@ -83,6 +83,46 @@ const devolverEstoque = async (pedidoId, t) => {
     }
 };
 
+// Baixa o estoque de um pedido que está SAINDO da loja.
+//
+// A baixa acontece no envio (transição para 'enviado'), não na criação. Pedido
+// pendente/em processamento ainda é uma intenção: descontar ali fazia bolsas
+// aparecerem esgotadas sem terem sido vendidas. A checagem é refeita aqui com
+// lock porque, entre a criação e o envio, outra venda pode ter consumido o
+// estoque disponível.
+const baixarEstoque = async (pedidoId, t) => {
+    const itens = await ItemPedido.findAll({
+        where: { pedido_id: pedidoId },
+        transaction: t,
+        attributes: ['produto_id', 'quantidade'],
+    });
+
+    if (!itens.length) return;
+
+    const produtos = await Produto.findAll({
+        where: { id: { [Op.in]: itens.map((i) => i.produto_id) } },
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+        order: [['id', 'ASC']],
+    });
+
+    const porId = new Map(produtos.map((p) => [p.id, p]));
+
+    for (const item of itens) {
+        const produto = porId.get(item.produto_id);
+        if (!produto) {
+            throw falha(404, `Produto ${item.produto_id} não encontrado`);
+        }
+        if (produto.estoque < item.quantidade) {
+            throw falha(
+                400,
+                `Estoque insuficiente para ${produto.nome}: disponível ${produto.estoque}, solicitado ${item.quantidade}`
+            );
+        }
+        await produto.decrement('estoque', { by: item.quantidade, transaction: t });
+    }
+};
+
 // Une as linhas do formulário em [{ produto_id, quantidade }], descartando as
 // linhas deixadas em branco (o formulário tem linhas fixas para o usuário poder
 // preencher só o que precisa).
@@ -162,6 +202,7 @@ const PEDIDO_SEM_ENDERECO = Object.freeze({
     endereco_logradouro: null,
     endereco_numero: null,
     endereco_complemento: null,
+    endereco_referencia: null,
     endereco_bairro: null,
     endereco_cidade: null,
     endereco_uf: null,
@@ -278,8 +319,6 @@ const criarPedido = async ({ cliente_id, forma_pagamento, tipo_entrega, itens, c
                 quantidade,
                 preco_unitario: precoDaModalidade(produto, modalidade),
             }, { transaction: t });
-
-            await produto.decrement('estoque', { by: quantidade, transaction: t });
         }
 
         await t.commit();
@@ -374,11 +413,9 @@ const editarPedido = async (id, { forma_pagamento, tipo_entrega, itens, contato,
 
         const pagamentoFinal = forma_pagamento || pedido.forma_pagamento;
 
-        // Devolve o que os itens antigos ocupavam ANTES de validar os novos: sem
-        // isso, trocar 5 unidades do produto A por 5 do produto B falharia por
-        // estoque de B mesmo que a devolução fosse liberá-lo na sequência.
-        await devolverEstoque(pedido.id, t);
-
+        // A edição não mexe no estoque: pedido pendente ainda não deu baixa.
+        // A checagem abaixo só impede salvar uma intenção maior do que o
+        // disponível; a baixa real acontece no envio (mudarStatus).
         const produtos = new Map();
         for (const [produtoId, quantidadeTotal] of porProduto) {
             const produto = await Produto.findByPk(produtoId, { transaction: t, lock: t.LOCK.UPDATE });
@@ -410,8 +447,6 @@ const editarPedido = async (id, { forma_pagamento, tipo_entrega, itens, contato,
                 quantidade,
                 preco_unitario: precoDaModalidade(produto, modalidadeFinal),
             }, { transaction: t });
-
-            await produto.decrement('estoque', { by: quantidade, transaction: t });
         }
 
         await pedido.update(
@@ -465,8 +500,12 @@ const mudarStatus = async (id, status) => {
             );
         }
 
-        // Cancelamento devolve os itens ao estoque
-        if (status === 'cancelado') {
+        // A baixa de estoque acontece no envio. Cancelar um pedido que ainda
+        // não saiu (pendente/processando) não devolve nada — nunca houve baixa.
+        // Cancelar um pedido já enviado devolve as unidades.
+        if (status === 'enviado') {
+            await baixarEstoque(pedido.id, t);
+        } else if (status === 'cancelado' && pedido.status === 'enviado') {
             await devolverEstoque(pedido.id, t);
         }
 
@@ -492,8 +531,10 @@ const excluirPedido = async (id) => {
             throw falha(404, 'Pedido não encontrado');
         }
 
-        // Pedidos já cancelados tiveram o estoque devolvido no cancelamento
-        if (pedido.status !== 'cancelado') {
+        // Só devolve o que foi efetivamente baixado: o estoque sai no envio.
+        // Pendente/processando nunca descontaram; cancelado já devolveu; um
+        // entregue já saiu da loja e não volta por causa de exclusão.
+        if (pedido.status === 'enviado') {
             await devolverEstoque(pedido.id, t);
         }
 
@@ -515,4 +556,5 @@ module.exports = {
     itensDoFormulario,
     agregarItens,
     devolverEstoque,
+    baixarEstoque,
 };

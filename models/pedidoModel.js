@@ -82,6 +82,10 @@ const Pedido = sequelize.define('Pedido', {
         type: DataTypes.STRING(255),
         allowNull: true,
     },
+    endereco_referencia: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+    },
     endereco_bairro: {
         type: DataTypes.STRING(120),
         allowNull: true,

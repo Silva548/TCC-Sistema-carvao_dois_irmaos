@@ -8,14 +8,21 @@
 
     <form action="/login" method="POST">
         <%- include('partials/csrf') %>
-        <input type="hidden" name="next" value="<%= proximo %>">
+        <%# Só renderiza o destino quando ele existe. Um input hidden vazio
+            aparecia logo acima dos campos e, com o autofill do navegador,
+            virava um "campo em branco" sem utilidade na tela. %>
+        <% if (proximo) { %>
+            <input type="hidden" name="next" value="<%= proximo %>">
+        <% } %>
         <div class="form-group">
             <label for="username">Usuário</label>
-            <input type="text" class="form-control" id="username" name="username" required autofocus autocomplete="username">
+            <input type="text" class="form-control" id="username" name="username" value="<%= usuario %>" required autofocus
+                autocomplete="username" maxlength="100" placeholder="ex.: joao.silva">
         </div>
         <div class="form-group">
             <label for="password">Senha</label>
-            <input type="password" class="form-control" id="password" name="password" required autocomplete="current-password">
+            <input type="password" class="form-control" id="password" name="password" required autocomplete="current-password"
+                placeholder="Sua senha">
         </div>
         <button type="submit" class="btn btn-primary btn-block">Entrar</button>
     </form>

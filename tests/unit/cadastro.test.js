@@ -35,6 +35,7 @@ test('cadastro com username array não rejeita a promise', async () => {
     const res = {
         statusCode: null,
         status(c) { this.statusCode = c; return this; },
+        set() { return this; },
         render() { return this; },
     };
     await assert.doesNotReject(() => authController.cadastro(req, res, () => {}));

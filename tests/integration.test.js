@@ -358,8 +358,59 @@ test('senha errada não autentica', async (t) => {
     assert.equal(res.status, 302);
     assert.equal(res.headers.get('location'), '/login', 'falha devolve ao formulário, não avança');
 
+    // O formulário volta com o usuário digitado (para o autofill errado ficar
+    // visível), mas nunca com a senha.
+    const formulario = await cliente('/login');
+    const html = await formulario.text();
+    assert.ok(html.includes(`value="${USUARIO.username}"`), 'usuário digitado deve voltar ao campo');
+    assert.ok(!/name="password"[^>]*value=/.test(html), 'senha jamais volta para o formulário');
+
     const pedidos = await cliente('/pedidos');
     assert.equal(pedidos.status, 401, 'sessão anônima após falha');
+});
+
+test('depois de sair, o mesmo usuário consegue entrar de novo', async (t) => {
+    if (pular()) return t.skip('banco de testes indisponível');
+
+    const cliente = criarCliente(baseUrl);
+
+    await fazerLogin(cliente);
+    const logado = await cliente('/pedidos');
+    assert.equal(logado.status, 200, 'primeiro login deveria abrir a área logada');
+
+    // O botão "Sair" do navbar é um POST com o token da página atual. A home
+    // precisa ser pedida como HTML; sem Accept, as rotas de API responderiam
+    // JSON e não haveria navbar.
+    const painel = await cliente('/', { headers: { Accept: 'text/html' } });
+    const html = await painel.text();
+    const csrfLogout = html.match(/name="_csrf" value="([^"]+)"/);
+    assert.ok(csrfLogout, 'navbar sem token para o POST de logout');
+
+    const saiu = await cliente('/logout', {
+        method: 'POST',
+        body: { _csrf: csrfLogout[1] },
+    });
+    assert.equal(saiu.status, 302);
+    assert.equal(saiu.headers.get('location'), '/login');
+
+    const anonimo = await cliente('/pedidos');
+    assert.equal(anonimo.status, 401, 'logout precisa encerrar a sessão');
+
+    // Reabre o formulário como o navegador faria no redirect do logout: a
+    // página precisa vir sem o hidden `next` vazio e com um token da sessão nova.
+    const { csrf, proximo } = await abrirLogin(cliente);
+    assert.equal(proximo, '', 'login após logout não deve carregar destino antigo');
+    assert.ok(csrf, 'formulário pós-logout precisa ter token CSRF');
+
+    const deNovo = await cliente('/login', {
+        method: 'POST',
+        body: { username: USUARIO.username, password: USUARIO.password, _csrf: csrf },
+    });
+    assert.equal(deNovo.status, 302, 'segundo login com as mesmas credenciais deve funcionar');
+    assert.equal(deNovo.headers.get('location'), '/');
+
+    const logadoDeNovo = await cliente('/pedidos');
+    assert.equal(logadoDeNovo.status, 200, 'sessão nova precisa estar autenticada');
 });
 
 test('login recusa tipos não escalares sem estourar 500', async (t) => {
@@ -976,7 +1027,7 @@ test('mesmo produto em duas linhas soma as quantidades contra o estoque', async 
     await alvo.destroy();
 });
 
-test('pedido válido com produto repetido soma e baixa corretamente', async (t) => {
+test('pedido válido com produto repetido soma e só baixa quando enviado', async (t) => {
     if (pular()) return t.skip('banco de testes indisponível');
 
     const cliente = criarCliente(baseUrl);
@@ -1012,7 +1063,7 @@ test('pedido válido com produto repetido soma e baixa corretamente', async (t) 
     assert.equal(Number(pedido.valor_total), 100, 'o total deve refletir 10 unidades a R$ 10');
 
     await produto.reload();
-    assert.equal(produto.estoque, 0, 'o estoque deveria ter baixado 10 unidades');
+    assert.equal(produto.estoque, 10, 'pedido pendente não reserva estoque');
 
     const { Pedido, ItemPedido } = require('../models');
     const itens = await ItemPedido.findAll({ where: { pedido_id: pedido.id } });
@@ -1221,7 +1272,7 @@ test('formulário de novo pedido abre com linhas de item e opções carregadas',
     }
 });
 
-test('criar pedido pelo formulário baixa o estoque e redireciona para o pedido', async (t) => {
+test('criar pedido pelo formulário não baixa o estoque; a baixa acontece no envio', async (t) => {
     if (pular()) return t.skip('banco de testes indisponível');
 
     const { produto, cliente: alvo, Pedido } = await cenarioPedido('criar');
@@ -1266,7 +1317,18 @@ test('criar pedido pelo formulário baixa o estoque e redireciona para o pedido'
         assert.equal(pedido.ItemPedidos.length, 1, 'só a linha preenchida vira item');
 
         await produto.reload();
-        assert.equal(produto.estoque, 18, '2 unidades devem ter saído do estoque');
+        assert.equal(produto.estoque, 20, 'pedido pendente ainda não dá baixa');
+
+        for (const status of ['processando', 'enviado']) {
+            const mudou = await nav(`/pedidos/${pedidoId}/status?_method=PUT`, navegador({
+                method: 'POST',
+                body: { _csrf: csrf, status },
+            }));
+            assert.equal(mudou.status, 302, `transição para ${status} deveria funcionar`);
+        }
+
+        await produto.reload();
+        assert.equal(produto.estoque, 18, '2 unidades devem sair no envio');
     } finally {
         if (pedidoId) await Pedido.destroy({ where: { id: pedidoId } });
         await produto.destroy();
@@ -1274,7 +1336,7 @@ test('criar pedido pelo formulário baixa o estoque e redireciona para o pedido'
     }
 });
 
-test('mesmo produto em duas linhas do formulário é somado, não duplicado', async (t) => {
+test('mesmo produto em duas linhas do formulário é somado e só baixa no envio', async (t) => {
     if (pular()) return t.skip('banco de testes indisponível');
 
     const { produto, cliente: alvo, Pedido } = await cenarioPedido('dup');
@@ -1308,7 +1370,7 @@ test('mesmo produto em duas linhas do formulário é somado, não duplicado', as
         assert.equal(itens[0].quantidade, 7);
 
         await produto.reload();
-        assert.equal(produto.estoque, 13, '3+4 = 7 unidades devem ter saído');
+        assert.equal(produto.estoque, 20, 'a criação não pode reservar estoque');
     } finally {
         if (pedidoId) await Pedido.destroy({ where: { id: pedidoId } });
         await produto.destroy();
@@ -1496,7 +1558,18 @@ test('cancelar pelo formulário devolve o estoque ao produto', async (t) => {
         pedidoId = Number(criado.headers.get('location').match(/\/pedidos\/(\d+)/)[1]);
 
         await produto.reload();
-        assert.equal(produto.estoque, 14, '6 unidades saíram do estoque de 20');
+        assert.equal(produto.estoque, 20, 'pendente não deu baixa');
+
+        for (const status of ['processando', 'enviado']) {
+            const mudou = await nav(`/pedidos/${pedidoId}/status?_method=PUT`, navegador({
+                method: 'POST',
+                body: { _csrf: csrf, status },
+            }));
+            assert.equal(mudou.status, 302);
+        }
+
+        await produto.reload();
+        assert.equal(produto.estoque, 14, '6 unidades saem no envio');
 
         const res = await nav(`/pedidos/${pedidoId}/status?_method=PUT`, navegador({
             method: 'POST',
@@ -1536,6 +1609,16 @@ test('excluir pelo formulário devolve o estoque e volta para a lista', async (t
             ],
         }));
         pedidoId = Number(criado.headers.get('location').match(/\/pedidos\/(\d+)/)[1]);
+
+        for (const status of ['processando', 'enviado']) {
+            const mudou = await nav(`/pedidos/${pedidoId}/status?_method=PUT`, navegador({
+                method: 'POST',
+                body: { _csrf: csrf, status },
+            }));
+            assert.equal(mudou.status, 302);
+        }
+        await produto.reload();
+        assert.equal(produto.estoque, 16, '4 unidades saem no envio');
 
         const res = await nav(`/pedidos/${pedidoId}?_method=DELETE`, navegador({
             method: 'POST',
@@ -2196,9 +2279,13 @@ const criarPedidoDireto = async ({ cliente, produto, quantidade = 1, status = 'p
         // o teste que precisa de um pedido de entrega SEM endereco gravado.
         ...(tipo === 'entrega' && !semEndereco ? ENDERECO_PADRAO : {}),
     });
-    if (status !== 'cancelado') {
+    // A baixa só existe quando a mercadoria saiu: enviado/entregue. Pedido
+    // pendente (ou cancelado) não reserva estoque.
+    if (status === 'enviado' || status === 'entregue') {
         await ItemPedido.create({ pedido_id: pedido.id, produto_id: produto.id, quantidade, preco_unitario: unitario });
         await produto.decrement('estoque', { by: quantidade });
+    } else if (status !== 'cancelado') {
+        await ItemPedido.create({ pedido_id: pedido.id, produto_id: produto.id, quantidade, preco_unitario: unitario });
     }
     return pedido;
 };
@@ -2347,7 +2434,7 @@ test('usuário comum edita o próprio pedido pendente e a modalidade muda o pre�
     try {
         pedido = await criarPedidoDireto({ cliente: clienteTeste, produto, quantidade: 3 }); // entrega: 3 x 5 = 15
         assert.equal(Number(pedido.valor_total), 15);
-        assert.equal(produto.estoque, 7);
+        assert.equal(produto.estoque, 10, 'pedido pendente não reserva estoque');
 
         const nav = criarCliente(baseUrl);
         await fazerLogin(nav, USUARIO_CLIENTE);
@@ -2378,7 +2465,7 @@ test('usuário comum edita o próprio pedido pendente e a modalidade muda o pre�
         assert.equal(Number(itens[0].preco_unitario), 3);
 
         await produto.reload();
-        assert.equal(produto.estoque, 8, 'devolve 3 e baixa 2: 10 - 2');
+        assert.equal(produto.estoque, 10, 'a edição de pedido pendente não mexe no estoque');
     } finally {
         const { Pedido, ItemPedido } = require('../models');
         if (pedido) {
@@ -3484,20 +3571,62 @@ test('pedido cujo total estoura o DECIMAL devolve 400, não 500', async (t) => {
     }
 });
 
+test('o envio baixa o estoque e recusa o segundo pedido sem saldo', async (t) => {
+    if (pular()) return t.skip('banco de testes indisponível');
+
+    const produto = await produtoPara('envio-estoque');
+    let primeiro;
+    let segundo;
+
+    try {
+        // Dois pedidos pendentes de 6 unidades cada contra estoque 10: a
+        // criação não reserva nada, então os dois podem existir.
+        primeiro = await criarPedidoDireto({ cliente: clienteTeste, produto, quantidade: 6 });
+        segundo = await criarPedidoDireto({ cliente: clienteTeste, produto, quantidade: 6 });
+        await produto.reload();
+        assert.equal(produto.estoque, 10, 'pendentes não podem reservar estoque');
+
+        const { mudarStatus } = require('../services/pedidoService');
+
+        await mudarStatus(primeiro.id, 'processando');
+        await mudarStatus(primeiro.id, 'enviado');
+        await produto.reload();
+        assert.equal(produto.estoque, 4, 'o primeiro envio baixou 6 unidades');
+
+        await mudarStatus(segundo.id, 'processando');
+        await assert.rejects(
+            () => mudarStatus(segundo.id, 'enviado'),
+            /Estoque insuficiente/,
+            'o segundo envio não pode deixar o estoque negativo'
+        );
+
+        await segundo.reload();
+        assert.equal(segundo.status, 'processando', 'a recusa desfaz só a mudança de status');
+        await produto.reload();
+        assert.equal(produto.estoque, 4, 'o estoque do primeiro envio permanece');
+    } finally {
+        const { Pedido } = require('../models');
+        for (const pedido of [primeiro, segundo]) {
+            if (pedido) await Pedido.destroy({ where: { id: pedido.id } });
+        }
+        await produto.destroy();
+    }
+});
+
 // -----------------------------------------------------------------------------
 // Cancelamento pelo dono do pedido
 // -----------------------------------------------------------------------------
 
-test('cliente cancela o próprio pedido pendente e o estoque volta', async (t) => {
+test('cliente cancela o próprio pedido enviado e o estoque volta', async (t) => {
     if (pular()) return t.skip('banco de testes indisponível');
 
     const produto = await produtoPara('cancelar-user');
     let pedido;
 
     try {
-        pedido = await criarPedidoDireto({ cliente: clienteTeste, produto, quantidade: 2 });
+        pedido = await criarPedidoDireto({ cliente: clienteTeste, produto, quantidade: 2, status: 'enviado' });
         await produto.reload();
-        assert.equal(produto.estoque, 8, 'a criação do pedido baixou 2 do estoque 10');
+        assert.equal(produto.estoque, 8, 'o envio baixou 2 do estoque 10');
 
         const nav = criarCliente(baseUrl);
         await fazerLogin(nav, USUARIO_CLIENTE);
@@ -3530,7 +3659,7 @@ test('cancelar duas vezes não devolve o estoque em duplicidade', async (t) => {
     let pedido;
 
     try {
-        pedido = await criarPedidoDireto({ cliente: clienteTeste, produto, quantidade: 3 });
+        pedido = await criarPedidoDireto({ cliente: clienteTeste, produto, quantidade: 3, status: 'enviado' });
 
         const nav = criarCliente(baseUrl);
         await fazerLogin(nav, USUARIO_CLIENTE);
@@ -3591,7 +3720,7 @@ test('cliente não cancela pedido de outro cliente e não recebe confirmação',
         assert.equal(pedido.status, 'pendente', 'o pedido de terceiro não pode ser tocado');
 
         await produto.reload();
-        assert.equal(produto.estoque, 9, 'estoque intacto');
+        assert.equal(produto.estoque, 10, 'estoque intacto: pendente não reserva');
 
         await pedido.destroy();
         await outro.destroy();
@@ -3749,8 +3878,11 @@ test('o formulário de novo pedido traz os campos de endereço', async (t) => {
     const html = await res.text();
 
     assert.equal(res.status, 200);
-    for (const campo of ['endereco_cep', 'endereco_logradouro', 'endereco_numero', 'endereco_bairro', 'endereco_cidade', 'endereco_uf']) {
+    for (const campo of ['endereco_bairro', 'endereco_logradouro', 'endereco_numero', 'endereco_complemento', 'endereco_referencia']) {
         assert.match(html, new RegExp(`name="${campo}"`), `falta o campo ${campo}`);
+    }
+    for (const removido of ['endereco_cep', 'endereco_cidade', 'endereco_uf']) {
+        assert.doesNotMatch(html, new RegExp(`name="${removido}"`), `o campo ${removido} não é mais pedido`);
     }
 });
 
@@ -3769,8 +3901,9 @@ test('o formulário de edição abre com o endereço já gravado', async (t) => 
         const html = await res.text();
 
         assert.equal(res.status, 200);
-        assert.match(html, /value="88955-000"/, 'o CEP gravado tem de voltar preenchido');
+        assert.match(html, /value="Interior"/, 'o bairro gravado tem de voltar preenchido');
         assert.match(html, /value="Estrada Geral Palmeira"/);
+        assert.match(html, /value="123"/);
     } finally {
         const { Pedido } = require('../models');
         if (pedido) await Pedido.destroy({ where: { id: pedido.id } });

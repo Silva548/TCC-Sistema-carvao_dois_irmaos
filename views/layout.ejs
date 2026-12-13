@@ -64,5 +64,9 @@
         #endereco_cep na página, e assim a tela de erro 404 não precisa de um
         include condicional só para não carregar o script. %>
     <script src="/js/endereco.js" defer></script>
+    <%# Máscaras de CPF/CNPJ, telefone e CEP. Só age nos campos com
+        data-mascara, então carregar no layout inteiro não custa nada às telas
+        que não têm esses campos. %>
+    <script src="/js/mascaras.js" defer></script>
 </body>
 </html>

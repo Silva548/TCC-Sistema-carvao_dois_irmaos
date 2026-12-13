@@ -13,7 +13,14 @@
     var config = document.getElementById('carrinho-config');
     if (!config) return;
 
-    var CHAVE = 'cdi_carrinho';
+    // A chave inclui a conta. Uma chave global fazia o carrinho de um usuário
+    // aparecer para o próximo que entrasse no mesmo navegador. Contas
+    // diferentes passam a ter rascunhos independentes.
+    var CHAVE = 'cdi_carrinho:' + (config.getAttribute('data-usuario-id') || 'anon');
+    // Além dos itens, o rascunho guarda pagamento, modalidade, contato e
+    // endereço: ao voltar para a conta o cliente continua exatamente de onde
+    // parou, e não só com a lista de produtos.
+    var CHAVE_FORM = CHAVE + ':form';
     var urlPedido = config.getAttribute('data-criar-pedido');
     var csrf = config.getAttribute('data-csrf') || '';
 
@@ -31,13 +38,11 @@
     // tratamento abaixo sai pelo atalho.
     var enderecoEls = {
         bloco: document.getElementById('carrinho-endereco'),
-        cep: document.getElementById('carrinho-cep'),
         logradouro: document.getElementById('carrinho-logradouro'),
         numero: document.getElementById('carrinho-numero'),
         complemento: document.getElementById('carrinho-complemento'),
+        referencia: document.getElementById('carrinho-referencia'),
         bairro: document.getElementById('carrinho-bairro'),
-        cidade: document.getElementById('carrinho-cidade'),
-        uf: document.getElementById('carrinho-uf'),
     };
 
     var contatoEls = {
@@ -64,6 +69,73 @@
         } catch {
             // Modo privado / cota cheia: o carrinho funciona na aba, mas não
             // sobrevive a recarregar a página.
+        }
+    }
+
+    function lerFormulario() {
+        try {
+            var bruto = window.localStorage.getItem(CHAVE_FORM);
+            var dados = bruto ? JSON.parse(bruto) : null;
+            return dados && typeof dados === 'object' ? dados : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function salvarFormulario() {
+        if (!pagamentoEl || !entregaEl) return;
+
+        var dados = {
+            forma_pagamento: pagamentoEl.value,
+            tipo_entrega: entregaEl.value,
+            contato: {
+                nome: contatoEls.nome ? contatoEls.nome.value.trim() : '',
+                email: contatoEls.email ? contatoEls.email.value.trim() : '',
+                telefone: contatoEls.telefone ? contatoEls.telefone.value.trim() : '',
+            },
+            endereco: {
+                bairro: enderecoEls.bairro ? enderecoEls.bairro.value.trim() : '',
+                logradouro: enderecoEls.logradouro ? enderecoEls.logradouro.value.trim() : '',
+                numero: enderecoEls.numero ? enderecoEls.numero.value.trim() : '',
+                complemento: enderecoEls.complemento ? enderecoEls.complemento.value.trim() : '',
+                referencia: enderecoEls.referencia ? enderecoEls.referencia.value.trim() : '',
+            },
+        };
+
+        try {
+            window.localStorage.setItem(CHAVE_FORM, JSON.stringify(dados));
+        } catch {
+            // Sem localStorage o formulário continua funcionando na aba.
+        }
+    }
+
+    function restaurarFormulario() {
+        var dados = lerFormulario();
+        if (!dados) return;
+
+        if (dados.forma_pagamento && pagamentoEl) pagamentoEl.value = dados.forma_pagamento;
+        if (dados.tipo_entrega && entregaEl) {
+            entregaEl.value = dados.tipo_entrega === 'retirada' ? 'retirada' : 'entrega';
+        }
+
+        var contato = dados.contato || {};
+        ['nome', 'email', 'telefone'].forEach(function (campo) {
+            var el = contatoEls[campo];
+            if (el && contato[campo]) el.value = contato[campo];
+        });
+
+        var endereco = dados.endereco || {};
+        ['bairro', 'logradouro', 'numero', 'complemento', 'referencia'].forEach(function (campo) {
+            var el = enderecoEls[campo];
+            if (el && endereco[campo]) el.value = endereco[campo];
+        });
+    }
+
+    function limparFormulario() {
+        try {
+            window.localStorage.removeItem(CHAVE_FORM);
+        } catch {
+            // Nada a limpar.
         }
     }
 
@@ -237,9 +309,16 @@
         renderizar();
     }
 
+    function atualizarRascunho() {
+        var aviso = document.getElementById('carrinho-rascunho');
+        if (!aviso) return;
+        aviso.classList.toggle('d-none', !itens.length);
+    }
+
     function renderizar() {
         contadorEl.textContent = String(contar());
         totalEl.textContent = 'Total: ' + moeda(total());
+        atualizarRascunho();
 
         if (!itens.length) {
             vazioEl.classList.remove('d-none');
@@ -361,27 +440,19 @@
         var endereco = null;
         if (entregaEl.value === 'entrega') {
             endereco = {
-                cep: enderecoEls.cep.value.trim(),
+                bairro: enderecoEls.bairro.value.trim(),
                 logradouro: enderecoEls.logradouro.value.trim(),
                 numero: enderecoEls.numero.value.trim(),
                 complemento: enderecoEls.complemento.value.trim(),
-                bairro: enderecoEls.bairro.value.trim(),
-                cidade: enderecoEls.cidade.value.trim(),
-                uf: enderecoEls.uf.value.trim().toUpperCase(),
+                referencia: enderecoEls.referencia.value.trim(),
             };
 
             var faltando = [];
-            if (!endereco.logradouro) faltando.push('logradouro');
-            if (!endereco.numero) faltando.push('numero');
             if (!endereco.bairro) faltando.push('bairro');
-            if (!endereco.cidade) faltando.push('cidade');
-            if (!endereco.uf) faltando.push('UF');
+            if (!endereco.logradouro) faltando.push('rua/avenida');
+            if (!endereco.numero) faltando.push('numero');
             if (faltando.length) {
                 mostrarErro('Preencha o endereco de entrega: ' + faltando.join(', ') + '.');
-                return;
-            }
-            if (endereco.uf.length !== 2) {
-                mostrarErro('A UF deve ter 2 letras.');
                 return;
             }
         }
@@ -418,6 +489,7 @@
                 if (resultado.status >= 200 && resultado.status < 300 && criado && criado.id) {
                     itens = [];
                     salvar();
+                    limparFormulario();
                     window.location.href = '/pedidos/' + criado.id + '?msg=criado';
                     return;
                 }
@@ -430,6 +502,30 @@
                 finalizarEl.disabled = false;
                 finalizarEl.textContent = 'Finalizar pedido';
             });
+    }
+
+    var descartarEl = document.getElementById('descartar-rascunho');
+    if (descartarEl) {
+        descartarEl.addEventListener('click', function () {
+            itens = [];
+            salvar();
+            limparFormulario();
+
+            if (pagamentoEl) pagamentoEl.value = '';
+            if (entregaEl) entregaEl.value = 'entrega';
+            Array.prototype.forEach.call(
+                Object.keys(contatoEls).map(function (k) { return contatoEls[k]; }),
+                function (el) { if (el) el.value = ''; }
+            );
+            Array.prototype.forEach.call(
+                Object.keys(enderecoEls).map(function (k) { return enderecoEls[k]; }),
+                function (el) { if (el && el.tagName === 'INPUT') el.value = ''; }
+            );
+
+            sincronizarEndereco();
+            renderizar();
+            limparErro();
+        });
     }
 
     // Delegação no documento: os cards são renderizados no servidor, mas o
@@ -510,16 +606,47 @@
 
     if (entregaEl) {
         entregaEl.addEventListener('change', function () {
+            salvarFormulario();
             sincronizarEndereco();
             renderizar();
         });
     }
+    if (pagamentoEl) {
+        pagamentoEl.addEventListener('change', salvarFormulario);
+    }
+    Array.prototype.forEach.call(
+        [contatoEls.nome, contatoEls.email, contatoEls.telefone,
+            enderecoEls.bairro, enderecoEls.logradouro, enderecoEls.numero,
+            enderecoEls.complemento, enderecoEls.referencia],
+        function (el) {
+            if (el) el.addEventListener('input', salvarFormulario);
+        }
+    );
     if (finalizarEl) {
         finalizarEl.addEventListener('click', finalizar);
     }
+
+    // Retoma pagamento, modalidade, contato e endereço do rascunho antes do
+    // primeiro render. Sem isso só os itens voltariam.
+    restaurarFormulario();
 
     // Antes do primeiro render: sem isso a página abriria com a seção de
     // endereço já escondida (d-none no HTML) mesmo com "Entrega" selecionado.
     sincronizarEndereco();
     renderizar();
+
+    // Ao voltar para a conta com um rascunho salvo, avisa uma vez por sessão
+    // que existe pedido não finalizado, com a opção de continuar (fechando o
+    // aviso) ou descartar.
+    if (itens.length && window.jQuery) {
+        var avisoChave = CHAVE + ':avisado';
+        try {
+            if (!window.sessionStorage.getItem(avisoChave)) {
+                window.sessionStorage.setItem(avisoChave, '1');
+                window.jQuery('#modal-carrinho').modal('show');
+            }
+        } catch {
+            // sessionStorage indisponível: o aviso continua no modal.
+        }
+    }
 })();

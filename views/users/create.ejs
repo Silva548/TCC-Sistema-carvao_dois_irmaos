@@ -8,7 +8,7 @@
     <%- include('../partials/csrf') %>
     <div class="form-group">
         <label for="username">Usuário</label>
-        <input type="text" class="form-control" id="username" name="username" value="<%= submetido && submetido.username ? submetido.username : '' %>" maxlength="100" required autocomplete="off">
+        <input type="text" class="form-control" id="username" name="username" value="<%= submetido && submetido.username ? submetido.username : '' %>" maxlength="100" required autocomplete="off" placeholder="ex.: joao.silva">
     </div>
     <div class="form-group">
         <label for="password">Senha (mínimo 8 caracteres)</label>

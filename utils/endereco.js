@@ -42,14 +42,14 @@ const limparTexto = (valor) =>
 const ehCepValido = (cep) => normalizarCep(cep).length === 8;
 const ehUfValida = (uf) => UFS.includes(String(uf || '').trim().toUpperCase());
 
-// Campos obrigatórios só quando a entrega é em domicílio. Complemento é
-// opcional em qualquer caso (apartamento/sala é opcional mesmo em prédio).
+// Campos obrigatórios só quando a entrega é em domicílio. O formulário pede
+// apenas bairro, rua/avenida e número; complemento e referência são opcionais.
+// Cidade/UF/CEP continuam aceitos para não quebrar pedidos antigos nem a API,
+// mas deixaram de ser exigidos.
 const ROTULOS = {
-    logradouro: 'o logradouro',
+    logradouro: 'a rua/avenida',
     numero: 'o número',
     bairro: 'o bairro',
-    cidade: 'a cidade',
-    uf: 'a UF',
 };
 
 const CAMPOS_OBRIGATORIOS = Object.keys(ROTULOS);
@@ -63,6 +63,7 @@ const LIMITES = {
     logradouro: 255,
     numero: 20,
     complemento: 255,
+    referencia: 255,
     bairro: 120,
     cidade: 120,
 };
@@ -70,9 +71,10 @@ const LIMITES = {
 // Como cada campo é chamado na mensagem de erro. Separado de ROTULOS porque
 // lá o artigo serve à frase "Informe o logradouro"; aqui o artigo já vem junto.
 const NOMES = {
-    logradouro: 'O logradouro',
+    logradouro: 'A rua/avenida',
     numero: 'O número',
     complemento: 'O complemento',
+    referencia: 'A referência',
     bairro: 'O bairro',
     cidade: 'A cidade',
 };
@@ -88,6 +90,7 @@ const lerEndereco = (body = {}) => {
         logradouro: origem.logradouro ?? origem.endereco_logradouro,
         numero: origem.numero ?? origem.endereco_numero,
         complemento: origem.complemento ?? origem.endereco_complemento,
+        referencia: origem.referencia ?? origem.endereco_referencia,
         bairro: origem.bairro ?? origem.endereco_bairro,
         cidade: origem.cidade ?? origem.endereco_cidade,
         uf: origem.uf ?? origem.endereco_uf,
@@ -124,6 +127,7 @@ const validarEndereco = (entrada = {}, opcoes = {}) => {
         endereco_logradouro: limparTexto(entrada.logradouro ?? entrada.endereco_logradouro) || null,
         endereco_numero: limparTexto(entrada.numero ?? entrada.endereco_numero) || null,
         endereco_complemento: limparTexto(entrada.complemento ?? entrada.endereco_complemento) || null,
+        endereco_referencia: limparTexto(entrada.referencia ?? entrada.endereco_referencia) || null,
         endereco_bairro: limparTexto(entrada.bairro ?? entrada.endereco_bairro) || null,
         endereco_cidade: limparTexto(entrada.cidade ?? entrada.endereco_cidade) || null,
         endereco_uf: uf || null,
@@ -176,6 +180,7 @@ const enderecoDe = (pedido) => {
         logradouro: pedido.endereco_logradouro,
         numero: pedido.endereco_numero,
         complemento: pedido.endereco_complemento,
+        referencia: pedido.endereco_referencia,
         bairro: pedido.endereco_bairro,
         cidade: pedido.endereco_cidade,
         uf: pedido.endereco_uf,
@@ -188,6 +193,7 @@ const enderecoLinhaDe = (end) => {
     return [
         [end.logradouro, end.numero].filter(Boolean).join(', '),
         end.complemento,
+        end.referencia,
         end.bairro,
         [end.cidade, end.uf].filter(Boolean).join(' - '),
         end.cep,

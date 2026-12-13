@@ -26,18 +26,21 @@
         <div class="form-group">
             <label for="nome">Nome</label>
             <input type="text" class="form-control" id="nome" name="nome" maxlength="255" required
+                placeholder="João da Silva"
                 value="<%= submetido && submetido.nome !== undefined ? submetido.nome : (cliente.nome || '') %>">
         </div>
 
         <div class="form-group">
             <label for="email">E-mail</label>
             <input type="email" class="form-control" id="email" name="email" maxlength="255" required
+                placeholder="voce@exemplo.com"
                 value="<%= submetido && submetido.email !== undefined ? submetido.email : (cliente.email || '') %>">
         </div>
 
         <div class="form-group">
             <label for="telefone">WhatsApp</label>
             <input type="tel" class="form-control" id="telefone" name="telefone" maxlength="20"
+                data-mascara="telefone" placeholder="(48) 99999-9999"
                 value="<%= submetido && submetido.telefone !== undefined ? submetido.telefone : (cliente.telefone || '') %>">
             <small class="form-text text-muted">
                 Opcional no cadastro, mas todo pedido exige um WhatsApp de contato.

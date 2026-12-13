@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const { Op } = require('sequelize');
 const { BCRYPT_COST, SENHA_MINIMA } = require('../utils/credenciais');
 const { User, Cliente } = require('../models');
 const { caminhoSeguro } = require('../utils/redirect');
@@ -67,10 +68,20 @@ const authController = {
 
         const erro = req.session.flashError || null;
         delete req.session.flashError;
+        // Devolve só o usuário digitado, nunca a senha. Sem isto, um autofill
+        // que preenchesse o campo errado (e-mail no lugar do usuário, por
+        // exemplo) sumia depois da falha e a pessoa não tinha como perceber o
+        // que o navegador tinha enviado.
+        const usuario = req.session.flashUsuario || '';
+        delete req.session.flashUsuario;
         // `next` chega pela query de quem foi redirecionado para cá; caminho
         //Seguro descarta o que não for um caminho interno
         const proximo = caminhoSeguro(req.query.next, '');
-        res.render('login', { erro, csrfToken: req.session.csrfToken, proximo });
+        // Sem no-store, o navegador pode restaurar esta página do cache (inclusive
+        // pelo botão "voltar" depois do logout) com um token CSRF de uma sessão
+        // que já não existe. O POST então falha e o login parece "bugado".
+        res.set('Cache-Control', 'no-store');
+        res.render('login', { erro, csrfToken: req.session.csrfToken, proximo, usuario });
     },
 
     login: async (req, res, next) => {
@@ -80,6 +91,7 @@ const authController = {
 
             if (!username || !password) {
                 req.session.flashError = 'Informe usuário e senha';
+                req.session.flashUsuario = username;
                 return res.redirect('/login');
             }
 
@@ -110,6 +122,7 @@ const authController = {
                 // sempre não vira oráculo.
                 await throttleConta.registrarFalha(username);
                 req.session.flashError = 'Usuário ou senha inválidos';
+                req.session.flashUsuario = username;
 
                 return res.redirect('/login');
             }
@@ -161,6 +174,7 @@ const authController = {
 
         const erro = req.session.flashCadastroErro || null;
         delete req.session.flashCadastroErro;
+        res.set('Cache-Control', 'no-store');
         res.render('cadastro', {
             erro,
             submetido: null,
@@ -194,6 +208,7 @@ const authController = {
             const { erro, dados } = validarCadastro(req.body);
 
             if (erro) {
+                res.set('Cache-Control', 'no-store');
                 return res.status(400).render('cadastro', {
                     erro,
                     // `senha` nunca volta para o formulário.
@@ -203,6 +218,25 @@ const authController = {
             }
 
             transacao = await Cliente.sequelize.transaction();
+
+            // Verificação explícita no banco antes do INSERT. O índice UNIQUE
+            // continua sendo a garantia final, mas esta consulta devolve uma
+            // recusa amigável e vale para dados já gravados por qualquer
+            // instância/máquina que acesse o mesmo banco.
+            const [usuarioExistente, clienteExistente] = await Promise.all([
+                User.findOne({ where: { username: dados.username }, transaction: transacao }),
+                Cliente.findOne({
+                    where: { [Op.or]: [{ email: dados.email }, { documento: dados.documento }] },
+                    transaction: transacao,
+                }),
+            ]);
+
+            if (usuarioExistente || clienteExistente) {
+                await transacao.rollback();
+                transacao = null;
+                req.session.flashCadastroErro = 'Não foi possível concluir o cadastro: usuário, e-mail ou CPF/CNPJ já usados.';
+                return res.redirect('/registrar');
+            }
 
             const cliente = await Cliente.create({
                 nome: dados.nome,

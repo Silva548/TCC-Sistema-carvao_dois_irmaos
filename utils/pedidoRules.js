@@ -56,10 +56,11 @@ const STATUS_EDITAVEIS = ['pendente'];
 // Pedidos que podem ser cancelados.
 //
 // Mais largo que STATUS_EDITAVEIS de propósito: cancelar um pedido em
-// processamento ou enviado devolve o estoque corretamente (mudarStatus chama
-// devolverEstoque), então não existe o problema de integridade que impede a
-// reescrita de itens. 'entregue' e 'cancelado' ficam de fora — a mercadoria já
-// saiu ou o cancelamento já aconteceu, e desfazer mentiria sobre o estoque.
+// processamento é seguro (o estoque só é baixado no envio) e cancelar um
+// enviado devolve o que já tinha saído (mudarStatus chama devolverEstoque), então
+// não existe o problema de integridade que impede a reescrita de itens.
+// 'entregue' e 'cancelado' ficam de fora — a mercadoria já saiu ou o
+// cancelamento já aconteceu, e desfazer mentiria sobre o estoque.
 //
 // Vale para o admin também, que cancela sem prazo: o teto aqui é físico (o
 // estoque já foi movimentado), não temporal.

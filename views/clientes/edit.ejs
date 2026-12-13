@@ -8,19 +8,19 @@
     <%- include('../partials/csrf') %>
     <div class="form-group">
         <label for="nome">Nome</label>
-        <input type="text" class="form-control" id="nome" name="nome" value="<%= submetido && submetido.nome ? submetido.nome : (cliente.nome || '') %>" maxlength="255" required>
+        <input type="text" class="form-control" id="nome" name="nome" value="<%= submetido && submetido.nome ? submetido.nome : (cliente.nome || '') %>" maxlength="255" required placeholder="João da Silva">
     </div>
     <div class="form-group">
         <label for="email">E-mail</label>
-        <input type="email" class="form-control" id="email" name="email" value="<%= submetido && submetido.email ? submetido.email : (cliente.email || '') %>" required>
+        <input type="email" class="form-control" id="email" name="email" value="<%= submetido && submetido.email ? submetido.email : (cliente.email || '') %>" required placeholder="voce@exemplo.com">
     </div>
     <div class="form-group">
         <label for="documento">Documento (CPF/CNPJ)</label>
-        <input type="text" class="form-control" id="documento" name="documento" value="<%= submetido && submetido.documento ? submetido.documento : (cliente.documento || '') %>" maxlength="20" required>
+        <input type="text" class="form-control" id="documento" name="documento" value="<%= submetido && submetido.documento ? submetido.documento : (cliente.documento || '') %>" maxlength="20" data-mascara="documento" placeholder="000.000.000-00 ou 00.000.000/0000-00" required>
     </div>
     <div class="form-group">
         <label for="telefone">Telefone</label>
-        <input type="text" class="form-control" id="telefone" name="telefone" value="<%= submetido && submetido.telefone !== undefined ? submetido.telefone : (cliente.telefone || '') %>" maxlength="20">
+        <input type="text" class="form-control" id="telefone" name="telefone" value="<%= submetido && submetido.telefone !== undefined ? submetido.telefone : (cliente.telefone || '') %>" maxlength="20" data-mascara="telefone" placeholder="(48) 99999-9999">
     </div>
     <div class="form-group">
         <label for="tipo">Tipo</label>

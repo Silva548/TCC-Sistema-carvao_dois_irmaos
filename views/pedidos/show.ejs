@@ -148,7 +148,7 @@
         <h2 class="h5">Alterar status</h2>
         <% if (proximosStatus.length) { %>
             <p class="text-muted small">
-                Cancelar devolve os itens ao estoque. Não é possível desfazer o cancelamento.
+                Se o pedido já tinha sido enviado, cancelar devolve os itens ao estoque. Não é possível desfazer o cancelamento.
             </p>
             <% proximosStatus.forEach(alvo => { %>
                 <form action="/pedidos/<%= pedido.id %>/status?_method=PUT" method="POST" class="form-inline mb-2 mr-2">
@@ -171,7 +171,7 @@
     <div class="col-md-5">
         <h2 class="h5">Excluir</h2>
         <p class="text-muted small">
-            Exclui o pedido e devolve os itens ao estoque. A ação não pode ser desfeita.
+            Exclui o pedido. Se ele já tinha sido enviado, devolve os itens ao estoque. A ação não pode ser desfeita.
         </p>
         <%# Sem onsubmit="confirm(...)": a CSP não permite script inline
             (scriptSrc sem 'unsafe-inline'), então o handler seria bloqueado e a
